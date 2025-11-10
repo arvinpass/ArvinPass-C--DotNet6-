@@ -1,0 +1,126 @@
+using System;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace ArvinPass
+{
+    public class ArvinPassClient
+    {
+        private readonly HttpClient _http;
+        private readonly JsonSerializerOptions _jsonOptions;
+
+        public string ApiKey { get; }
+        public string BaseUrl { get; }
+        public bool VerifySsl { get; }
+
+        public ArvinPassClient(string apiKey, string baseUrl = "https://api.arvinpass.com", bool verifySsl = true, HttpClient httpClient = null)
+        {
+            if (string.IsNullOrWhiteSpace(apiKey))
+                throw new ArgumentException("ArvinPass API key is required.", nameof(apiKey));
+
+            ApiKey = apiKey;
+            BaseUrl = baseUrl.TrimEnd('/');
+            VerifySsl = verifySsl;
+
+            _http = httpClient ?? new HttpClient();
+            _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ApiKey);
+
+            _jsonOptions = new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            };
+        }
+
+        public async Task<ArvinPassCreatePaymentResponse> CreatePaymentAsync(
+            decimal amountUsd,
+            string orderId,
+            string callbackUrl,
+            string returnUrl,
+            string currency = "ALL",
+            string description = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (amountUsd <= 0)
+                throw new ArgumentOutOfRangeException(nameof(amountUsd), "Amount must be greater than zero.");
+            if (string.IsNullOrWhiteSpace(orderId))
+                throw new ArgumentException("orderId is required.", nameof(orderId));
+            if (string.IsNullOrWhiteSpace(callbackUrl))
+                throw new ArgumentException("callbackUrl is required.", nameof(callbackUrl));
+            if (string.IsNullOrWhiteSpace(returnUrl))
+                throw new ArgumentException("returnUrl is required.", nameof(returnUrl));
+
+            var payload = new
+            {
+                amount = amountUsd.ToString("0.00"), // always USD formatted
+                currency = string.IsNullOrWhiteSpace(currency) ? "ALL" : currency,
+                order_id = orderId,
+                callback_url = callbackUrl,
+                return_url = returnUrl,
+                txn_desc = description ?? $"Order {orderId}"
+            };
+
+            var json = JsonSerializer.Serialize(payload, _jsonOptions);
+            using var content = new StringContent(json, Encoding.UTF8, "application/json");
+
+            var url = $"{BaseUrl}/v1/payments";
+            using var res = await _http.PostAsync(url, content, cancellationToken);
+            var body = await res.Content.ReadAsStringAsync(cancellationToken);
+
+            if (!res.IsSuccessStatusCode)
+            {
+                throw new ArvinPassException(
+                    $"ArvinPass API error: HTTP {(int)res.StatusCode} {res.ReasonPhrase}",
+                    res.StatusCode,
+                    body
+                );
+            }
+
+            var dto = JsonSerializer.Deserialize<ArvinPassCreatePaymentResponse>(body, _jsonOptions);
+            if (dto == null)
+            {
+                throw new ArvinPassException("Invalid JSON from ArvinPass API.", res.StatusCode, body);
+            }
+
+            if (!dto.Success || dto.Data == null || string.IsNullOrWhiteSpace(dto.Data.PaymentUrl))
+            {
+                throw new ArvinPassException("ArvinPass response missing payment_url.", res.StatusCode, body);
+            }
+
+            return dto;
+        }
+
+        
+    }
+
+    public class ArvinPassCreatePaymentResponse
+    {
+        public bool Success { get; set; }
+        public string Message { get; set; }
+        public ArvinPassPaymentData Data { get; set; }
+    }
+
+    public class ArvinPassPaymentData
+    {
+        public string PaymentId { get; set; }
+        public string PaymentUrl { get; set; }
+        
+    }
+
+    public class ArvinPassException : Exception
+    {
+        public System.Net.HttpStatusCode? StatusCode { get; }
+        public string ResponseBody { get; }
+
+        public ArvinPassException(string message, System.Net.HttpStatusCode? statusCode = null, string responseBody = null)
+            : base(message)
+        {
+            StatusCode = statusCode;
+            ResponseBody = responseBody;
+        }
+    }
+}

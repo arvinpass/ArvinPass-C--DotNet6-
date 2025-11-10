@@ -1,0 +1,20 @@
+app.MapPost("/webhooks/arvinpass", async (HttpRequest request) =>
+{
+    var secret = Environment.GetEnvironmentVariable("ARVINPASS_WEBHOOK_SECRET");
+    var sig = request.Headers["X-ArvinPass-Signature"].ToString();
+
+    using var reader = new StreamReader(request.Body);
+    var body = await reader.ReadToEndAsync();
+
+    if (!ArvinPass.ArvinPassWebhook.VerifySignature(body, sig, secret))
+    {
+        return Results.Unauthorized();
+    }
+
+    // parse JSON
+    var data = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object>>(body);
+
+    // TODO: status/ order_id / txid save
+
+    return Results.Ok();
+});

@@ -1,0 +1,13 @@
+var client = new ArvinPass.ArvinPassClient("YOUR_API_KEY_HERE");
+
+var payment = await client.CreatePaymentAsync(
+    amountUsd: 25.50m,
+    orderId: "INV-1001",
+    callbackUrl: "https://your-server.com/webhooks/arvinpass",
+    returnUrl: "https://your-server.com/order/INV-1001",
+    currency: "ALL",
+    description: "Test payment from C# app"
+);
+
+Console.WriteLine("Open this URL to pay:");
+Console.WriteLine(payment.Data.PaymentUrl);

@@ -1,0 +1,38 @@
+using System;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace ArvinPass
+{
+    public static class ArvinPassWebhook
+    {
+        public static bool VerifySignature(string rawBody, string headerSignature, string webhookSecret)
+        {
+            if (string.IsNullOrEmpty(webhookSecret))
+                throw new ArgumentException("Webhook secret is required.", nameof(webhookSecret));
+
+            if (string.IsNullOrEmpty(headerSignature))
+                return false;
+
+            using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(webhookSecret));
+            var hash = hmac.ComputeHash(Encoding.UTF8.GetBytes(rawBody));
+            var expected = BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+
+            // constant-time compare
+            return SlowEquals(expected, headerSignature.Trim());
+        }
+
+        private static bool SlowEquals(string a, string b)
+        {
+            if (a.Length != b.Length)
+                return false;
+
+            var diff = 0;
+            for (int i = 0; i < a.Length; i++)
+            {
+                diff |= a[i] ^ b[i];
+            }
+            return diff == 0;
+        }
+    }
+}
